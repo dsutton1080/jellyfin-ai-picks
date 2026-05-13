@@ -5,7 +5,7 @@ import httpx
 from .models import JellyfinItem
 
 
-ITEM_FIELDS = "Genres,Overview,CommunityRating,RunTimeTicks,ProductionYear,DateCreated"
+ITEM_FIELDS = "Genres,Overview,CommunityRating,RunTimeTicks,ProductionYear,DateCreated,UserData"
 
 
 class JellyfinClient:
@@ -58,6 +58,12 @@ class JellyfinClient:
     async def get_unwatched_library(
         self, user_id: str, *, limit: int = 500
     ) -> list[JellyfinItem]:
+        """Return items the user has not played.
+
+        Jellyfin's `IsPlayed=false` / `Filters=IsUnplayed` filters leak fully-watched
+        Series (server-side quirk — see UserData.Played returning true on items the
+        filter passes through). We post-filter on UserData.Played to be authoritative.
+        """
         params = {
             "IncludeItemTypes": "Movie,Series",
             "Recursive": "true",
@@ -69,8 +75,12 @@ class JellyfinClient:
         }
         r = await self._client.get(f"/Users/{user_id}/Items", params=params)
         r.raise_for_status()
-        items = r.json().get("Items", [])
-        return [JellyfinItem(**i) for i in items]
+        raw_items = r.json().get("Items", [])
+        return [
+            JellyfinItem(**i)
+            for i in raw_items
+            if not (i.get("UserData") or {}).get("Played")
+        ]
 
     async def get_or_create_collection(self, name: str, user_id: str) -> str:
         """Return the BoxSet (Collection) ID for `name`, creating it if missing."""
