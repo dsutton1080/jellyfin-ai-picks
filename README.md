@@ -56,19 +56,47 @@ All settings live in `.env` — see `.env.example` for the full list. Key fields
 
 | Method | Path | What |
 |--------|------|------|
-| `GET`  | `/picks` | Latest picks with hydrated Jellyfin metadata + poster URLs |
+| `GET`  | `/picks` | Latest picks with hydrated Jellyfin metadata |
 | `POST` | `/regenerate` | Generate a new batch (history → candidates → LLM → DB → optional collection) |
+| `POST` | `/sync-studio-collections` | Group library by Studio, create one collection per studio in `STUDIO_ALLOWLIST` with ≥ `STUDIO_MIN_ITEMS` items, and upload a primary image from `studio-art/` if present |
 | `GET`  | `/health` | Reachability of Jellyfin + LLM + last batch timestamp |
+
+## Studio collection art
+
+`/sync-studio-collections` looks for an image file in `studio-art/` named after
+the studio (case-exact, `.png`/`.jpg`/`.jpeg`) and uploads it as the
+collection's Primary image. The repo ships with TMDB-sourced logos for every
+studio in the default `STUDIO_ALLOWLIST`. Missing files are a no-op (the
+collection just won't have custom art).
+
+### Refreshing or extending the logos
+
+`scripts/fetch-studio-art.py` pulls high-quality logos from TMDB for every
+studio in `STUDIO_ALLOWLIST`. It tries TMDB companies first, then falls back
+to TMDB networks (for streamers like Apple TV+).
+
+```bash
+# Requires TMDB_TOKEN in .env (v4 Read Access Token, free from
+# https://www.themoviedb.org/settings/api)
+python3 scripts/fetch-studio-art.py
+```
+
+To add art for a studio not in the default allowlist:
+1. Add the studio name to `STUDIO_ALLOWLIST` in `.env` (pipe-separated)
+2. Either: re-run `python3 scripts/fetch-studio-art.py`
+3. Or: drop a hand-picked `studio-art/<Studio Name>.png` into the repo
+4. Run `curl -X POST http://localhost:8420/sync-studio-collections`
 
 ## Cron
 
-Add to your crontab to regenerate nightly at 3 AM:
+The MVP-recommended schedule is **every 3 days at 4 AM** for both jobs:
 
 ```
-0 3 * * * curl -fsS -X POST http://localhost:8420/regenerate >> /home/dsutton/logs/ai-picks/regenerate.log 2>&1
+0 4 */3 * * curl -fsS -X POST http://localhost:8420/regenerate              >> /home/dsutton/logs/ai-picks/regenerate.log  2>&1
+0 4 */3 * * curl -fsS -X POST http://localhost:8420/sync-studio-collections >> /home/dsutton/logs/ai-picks/studio-sync.log 2>&1
 ```
 
-Make sure `/home/dsutton/logs/ai-picks/` exists.
+Make sure `/home/dsutton/logs/ai-picks/` exists. Caveat: cron's `*/3` means "every 3rd day of the month," so the cadence jitters one day at each month boundary.
 
 ## Coolify deploy
 

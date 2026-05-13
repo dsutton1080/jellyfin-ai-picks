@@ -22,6 +22,24 @@ class Settings(BaseSettings):
     collection_write_enabled: bool = False
     collection_name: str = "AI Picks for DeRon"
 
+    # Pipe-separated allowlist of studio names that should get auto-collections.
+    # Set to "" to fall back to STUDIO_MIN_ITEMS-only filtering (any studio above
+    # the threshold gets a collection — produces a lot of collections).
+    studio_allowlist: str = (
+        "Warner Bros. Pictures|Marvel Studios|Universal Pictures|"
+        "20th Century Fox|20th Century Studios|Paramount Pictures|"
+        "Columbia Pictures|Walt Disney Pictures|Walt Disney Animation Studios|"
+        "Pixar|Lucasfilm Ltd.|DreamWorks Animation|DreamWorks Pictures|"
+        "DC Films|Lionsgate|New Line Cinema|A24|Apple TV|HBO|Netflix"
+    )
+    studio_min_items: int = 5
+    studio_collection_prefix: str = ""
+    studio_art_dir: str = "/studio-art"
+
+    @property
+    def studio_allowlist_set(self) -> set[str]:
+        return {s.strip() for s in self.studio_allowlist.split("|") if s.strip()}
+
     uptime_kuma_push_url: str = ""
 
 

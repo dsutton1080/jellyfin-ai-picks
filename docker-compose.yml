@@ -10,6 +10,7 @@ services:
     network_mode: host
     volumes:
       - ./data:/data
+      - ./studio-art:/studio-art:ro
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import httpx; httpx.get('http://localhost:8420/health', timeout=4).raise_for_status()\""]
       interval: 30s

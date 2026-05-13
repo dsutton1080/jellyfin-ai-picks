@@ -4,6 +4,12 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+class _StudioRef(BaseModel):
+    name: str = Field(alias="Name")
+
+    model_config = {"populate_by_name": True}
+
+
 class JellyfinItem(BaseModel):
     """Subset of fields we care about from Jellyfin's item payloads."""
 
@@ -16,6 +22,7 @@ class JellyfinItem(BaseModel):
     community_rating: float | None = Field(alias="CommunityRating", default=None)
     runtime_ticks: int | None = Field(alias="RunTimeTicks", default=None)
     date_created: str | None = Field(alias="DateCreated", default=None)
+    studios: list[_StudioRef] = Field(alias="Studios", default_factory=list)
 
     model_config = {"populate_by_name": True}
 
@@ -24,6 +31,10 @@ class JellyfinItem(BaseModel):
         if self.runtime_ticks is None:
             return None
         return self.runtime_ticks // 600_000_000
+
+    @property
+    def studio_names(self) -> list[str]:
+        return [s.name for s in self.studios if s.name]
 
 
 class LLMPick(BaseModel):
@@ -78,3 +89,17 @@ class HealthResponse(BaseModel):
     jellyfin_reachable: bool
     llm_reachable: bool
     last_batch_at: datetime | None
+
+
+class StudioSyncEntry(BaseModel):
+    studio: str
+    collection_name: str
+    item_count: int
+
+
+class StudioSyncResponse(BaseModel):
+    synced_at: datetime
+    total_items_scanned: int
+    studios_synced: int
+    skipped_below_threshold: int
+    studios: list[StudioSyncEntry]

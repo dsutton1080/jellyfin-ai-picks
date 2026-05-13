@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, HTTPException
@@ -19,8 +21,11 @@ from .models import (
     PickOut,
     PicksResponse,
     RegenerateResponse,
+    StudioSyncEntry,
+    StudioSyncResponse,
 )
 from .pick_generator import generate_picks, select_candidate_pool
+from .studio_sync import group_by_studio
 
 logger = logging.getLogger("ai-picks")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -155,6 +160,46 @@ async def regenerate() -> RegenerateResponse:
     )
 
 
+@app.post("/sync-studio-collections", response_model=StudioSyncResponse)
+async def sync_studio_collections() -> StudioSyncResponse:
+    settings = get_settings()
+    allowed = settings.studio_allowlist_set or None
+    logger.info(
+        "Studio sync started (min_items=%d, allowlist_size=%d)",
+        settings.studio_min_items,
+        len(allowed) if allowed else 0,
+    )
+    async with JellyfinClient(settings.jellyfin_url, settings.jellyfin_api_key) as jf:
+        items = await jf.get_all_items(settings.jellyfin_user_id)
+        logger.info("Fetched %d items for studio grouping", len(items))
+
+        all_groups = Counter(s for item in items for s in item.studio_names if s.strip())
+        kept = group_by_studio(items, min_items=settings.studio_min_items, allowed=allowed)
+        skipped = sum(1 for s, c in all_groups.items() if s not in kept)
+        logger.info("Studios kept=%d skipped=%d", len(kept), skipped)
+
+        entries: list[StudioSyncEntry] = []
+        for studio, item_ids in sorted(kept.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+            collection_name = f"{settings.studio_collection_prefix}{studio}"
+            cid = await jf.get_or_create_collection(collection_name, settings.jellyfin_user_id)
+            await jf.set_collection_items(cid, item_ids)
+            await _upload_studio_art(jf, settings, studio, cid)
+            entries.append(
+                StudioSyncEntry(
+                    studio=studio, collection_name=collection_name, item_count=len(item_ids)
+                )
+            )
+            logger.info("Synced %s -> %d items", collection_name, len(item_ids))
+
+    return StudioSyncResponse(
+        synced_at=datetime.now(timezone.utc).replace(microsecond=0),
+        total_items_scanned=len(items),
+        studios_synced=len(entries),
+        skipped_below_threshold=skipped,
+        studios=entries,
+    )
+
+
 @app.get("/health", response_model=HealthResponse)
 async def health() -> HealthResponse:
     settings = get_settings()
@@ -169,6 +214,26 @@ async def health() -> HealthResponse:
         llm_reachable=llm_ok,
         last_batch_at=last,
     )
+
+
+_ART_EXTS = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+
+
+async def _upload_studio_art(
+    jf: JellyfinClient, settings: Settings, studio: str, collection_id: str
+) -> None:
+    """Upload studio-art/{studio}.{png|jpg|jpeg} to the collection if it exists."""
+    art_dir = Path(settings.studio_art_dir)
+    for ext, mime in _ART_EXTS.items():
+        path = art_dir / f"{studio}{ext}"
+        if path.is_file():
+            try:
+                await jf.upload_primary_image(collection_id, path.read_bytes(), mime)
+                logger.info("Uploaded art for %s from %s", studio, path.name)
+            except httpx.HTTPError as e:
+                logger.warning("Art upload failed for %s: %s", studio, e)
+            return
+    logger.debug("No art file found for %s in %s", studio, art_dir)
 
 
 async def _push_uptime_kuma(settings: Settings, *, ok: bool) -> None:
