@@ -1,0 +1,30 @@
+# env / secrets
+.env
+.env.local
+*.pem
+
+# python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+.coverage
+htmlcov/
+
+# node
+node_modules/
+dist/
+.vite/
+
+# data
+data/
+*.db
+*.db-journal
+
+# editor / os
+.vscode/
+.idea/
+.DS_Store
+*.swp
