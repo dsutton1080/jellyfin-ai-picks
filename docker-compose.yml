@@ -1,0 +1,31 @@
+services:
+  api:
+    build:
+      context: ./api
+    container_name: ai-picks-api
+    restart: unless-stopped
+    env_file: .env
+    # Host network because Jellyfin and llama-swap are also host-networked on this box.
+    # This sidesteps docker bridge -> host firewall rules. API binds on the host at :8420.
+    network_mode: host
+    volumes:
+      - ./data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import httpx; httpx.get('http://localhost:8420/health', timeout=4).raise_for_status()\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  web:
+    build:
+      context: ./web
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL}
+        VITE_JELLYFIN_WEB_URL: ${VITE_JELLYFIN_WEB_URL}
+    container_name: ai-picks-web
+    restart: unless-stopped
+    ports:
+      - "8421:80"
+    depends_on:
+      - api
