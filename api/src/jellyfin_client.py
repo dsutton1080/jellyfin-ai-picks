@@ -5,7 +5,7 @@ import httpx
 from .models import JellyfinItem
 
 
-ITEM_FIELDS = "Genres,Overview,CommunityRating,RunTimeTicks,ProductionYear,DateCreated,UserData"
+ITEM_FIELDS = "Genres,Overview,CommunityRating,RunTimeTicks,ProductionYear,DateCreated,UserData,Studios"
 
 
 class JellyfinClient:
@@ -82,6 +82,37 @@ class JellyfinClient:
             if not (i.get("UserData") or {}).get("Played")
         ]
 
+    async def get_all_items(
+        self,
+        user_id: str,
+        *,
+        include_types: str = "Movie,Series",
+        page_size: int = 500,
+    ) -> list[JellyfinItem]:
+        """Fetch every Movie/Series in the user's libraries, paginated by StartIndex."""
+        items: list[JellyfinItem] = []
+        start = 0
+        while True:
+            params = {
+                "IncludeItemTypes": include_types,
+                "Recursive": "true",
+                "SortBy": "SortName",
+                "SortOrder": "Ascending",
+                "Limit": str(page_size),
+                "StartIndex": str(start),
+                "Fields": ITEM_FIELDS,
+            }
+            r = await self._client.get(f"/Users/{user_id}/Items", params=params)
+            r.raise_for_status()
+            payload = r.json()
+            page = payload.get("Items", [])
+            items.extend(JellyfinItem(**i) for i in page)
+            total = payload.get("TotalRecordCount", len(items))
+            start += len(page)
+            if len(page) == 0 or start >= total:
+                break
+        return items
+
     async def get_or_create_collection(self, name: str, user_id: str) -> str:
         """Return the BoxSet (Collection) ID for `name`, creating it if missing."""
         # Search for an existing collection with this name
@@ -103,6 +134,24 @@ class JellyfinClient:
         )
         r.raise_for_status()
         return r.json()["Id"]
+
+    async def upload_primary_image(
+        self, item_id: str, image_bytes: bytes, content_type: str = "image/png"
+    ) -> None:
+        """Upload a Primary image to a Jellyfin item (movie, series, BoxSet, etc.).
+
+        Jellyfin expects a base64-encoded body with image/* Content-Type. Calling
+        this on an item that already has a Primary image replaces it.
+        """
+        import base64
+
+        body = base64.b64encode(image_bytes)
+        r = await self._client.post(
+            f"/Items/{item_id}/Images/Primary",
+            content=body,
+            headers={"Content-Type": content_type},
+        )
+        r.raise_for_status()
 
     async def set_collection_items(self, collection_id: str, item_ids: list[str]) -> None:
         """Replace the collection's items with the given list.
