@@ -41,7 +41,11 @@ class LLMResponse(BaseModel):
 
 
 class PickOut(BaseModel):
-    """What the API returns to the web client per pick."""
+    """What the API returns to the web client per pick.
+
+    Poster + deep-link URLs are composed client-side from window.location so
+    they adapt to whatever host the dashboard is being accessed from.
+    """
 
     item_id: str
     title: str
@@ -50,8 +54,6 @@ class PickOut(BaseModel):
     overview: str
     genres: list[str]
     runtime_minutes: int | None
-    poster_url: str
-    jellyfin_web_url: str
     confidence: float
     category: str
     reason: str

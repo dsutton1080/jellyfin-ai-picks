@@ -43,15 +43,7 @@ app.add_middleware(
 )
 
 
-def _poster_url(settings: Settings, item_id: str) -> str:
-    return f"{settings.jellyfin_url}/Items/{item_id}/Images/Primary?maxHeight=600"
-
-
-def _web_url(settings: Settings, item_id: str) -> str:
-    return f"{settings.jellyfin_url}/web/index.html#!/details?id={item_id}"
-
-
-def _pick_out(settings: Settings, pick: LLMPick, item: JellyfinItem | None) -> PickOut:
+def _pick_out(pick: LLMPick, item: JellyfinItem | None) -> PickOut:
     return PickOut(
         item_id=pick.jellyfin_item_id,
         title=item.name if item else pick.title,
@@ -60,8 +52,6 @@ def _pick_out(settings: Settings, pick: LLMPick, item: JellyfinItem | None) -> P
         overview=item.overview if item else "",
         genres=item.genres if item else [],
         runtime_minutes=item.runtime_minutes if item else None,
-        poster_url=_poster_url(settings, pick.jellyfin_item_id),
-        jellyfin_web_url=_web_url(settings, pick.jellyfin_item_id),
         confidence=pick.confidence,
         category=pick.category,
         reason=pick.reason,
@@ -96,7 +86,7 @@ async def get_picks() -> PicksResponse:
         batch_id=batch_id,
         generated_at=generated_at,
         model=model,
-        picks=[_pick_out(settings, p, items_by_id.get(p.jellyfin_item_id)) for p in picks],
+        picks=[_pick_out(p, items_by_id.get(p.jellyfin_item_id)) for p in picks],
     )
 
 
@@ -120,13 +110,19 @@ async def regenerate() -> RegenerateResponse:
 
         async with LLMClient(settings.llm_base_url, settings.llm_api_key, settings.llm_model,
                              timeout=settings.llm_timeout_seconds) as llm:
-            picks = await generate_picks(
-                llm,
-                history,
-                candidates,
-                picks_count=settings.picks_count,
-                safe_bet_ratio=settings.safe_bet_ratio,
-            )
+            try:
+                picks = await generate_picks(
+                    llm,
+                    history,
+                    candidates,
+                    picks_count=settings.picks_count,
+                    safe_bet_ratio=settings.safe_bet_ratio,
+                )
+            except ValueError as e:
+                # JSON parse / validation failure — surface as 502 so CORS headers
+                # stay attached (raw exceptions bypass CORSMiddleware).
+                logger.warning("Pick generation failed: %s", e)
+                raise HTTPException(502, f"LLM output could not be parsed: {e}")
 
         if not picks:
             raise HTTPException(502, "LLM returned no valid picks (all ids out of pool)")

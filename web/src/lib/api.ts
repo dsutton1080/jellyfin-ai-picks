@@ -1,4 +1,29 @@
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8420";
+// Default to the host that served this page (works locally and on Coolify
+// even when you swap domains). Override with VITE_API_BASE_URL at build time
+// for cross-origin deploys (e.g. aipicks-api.dsutton.dev).
+// Empty-string env vars (from unset .env entries) should also fall through to
+// the runtime default — `??` would treat "" as a real value.
+const ENV_API_BASE = import.meta.env.VITE_API_BASE_URL;
+const ENV_JELLYFIN = import.meta.env.VITE_JELLYFIN_WEB_URL;
+
+function sameHost(port: number): string {
+  if (typeof window === "undefined") return `http://localhost:${port}`;
+  return `${window.location.protocol}//${window.location.hostname}:${port}`;
+}
+
+const API_BASE =
+  ENV_API_BASE && ENV_API_BASE.length > 0 ? ENV_API_BASE : sameHost(8420);
+
+const JELLYFIN_BASE =
+  ENV_JELLYFIN && ENV_JELLYFIN.length > 0 ? ENV_JELLYFIN : sameHost(8096);
+
+export function posterUrl(itemId: string): string {
+  return `${JELLYFIN_BASE}/Items/${itemId}/Images/Primary?maxHeight=600`;
+}
+
+export function jellyfinWebUrl(itemId: string): string {
+  return `${JELLYFIN_BASE}/web/index.html#!/details?id=${itemId}`;
+}
 
 export type Pick = {
   item_id: string;
@@ -8,8 +33,6 @@ export type Pick = {
   overview: string;
   genres: string[];
   runtime_minutes: number | null;
-  poster_url: string;
-  jellyfin_web_url: string;
   confidence: number;
   category: "safe_bet" | "stretch_pick";
   reason: string;

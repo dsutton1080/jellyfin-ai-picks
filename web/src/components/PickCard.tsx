@@ -1,17 +1,17 @@
-import type { Pick } from "../lib/api";
+import { jellyfinWebUrl, posterUrl, type Pick } from "../lib/api";
 
 export function PickCard({ pick }: { pick: Pick }) {
   const isStretch = pick.category === "stretch_pick";
   return (
     <a
-      href={pick.jellyfin_web_url}
+      href={jellyfinWebUrl(pick.item_id)}
       target="_blank"
       rel="noreferrer"
       className="group flex flex-col overflow-hidden rounded-lg bg-zinc-900 ring-1 ring-zinc-800 transition hover:ring-zinc-600"
     >
       <div className="relative aspect-[2/3] bg-zinc-800">
         <img
-          src={pick.poster_url}
+          src={posterUrl(pick.item_id)}
           alt={pick.title}
           loading="lazy"
           className="h-full w-full object-cover"
